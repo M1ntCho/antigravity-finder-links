@@ -1,12 +1,12 @@
 {
   "name": "finder-links",
-  "displayName": "访达与打开方式链接 (Finder Links)",
-  "version": "1.1.0",
-  "description": "为 macOS Antigravity 聊天区中的文件与文件夹自动附带安全的「打开方式」面板链接，一键在访达中显示、默认应用打开、指定 App / 原生选择器打开、终端定位或复制路径。",
+  "displayName": "访达 / 资源管理器与打开方式链接 (Finder Links)",
+  "version": "1.2.0",
+  "description": "支持 macOS 与 Windows：为 Antigravity 聊天区中的文件与文件夹自动附带安全的「打开方式」面板链接，一键在访达/资源管理器中定位、默认应用打开、指定 App 或系统原生选择器打开、终端定位及复制路径。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "在访达中打开当前项目目录",
+    "在访达/资源管理器中打开当前项目目录",
     "给我生成一键定位构建产物的打开方式链接",
-    "检查访达直达链接服务运行状态"
+    "检查打开方式桥接服务运行状态"
   ]
 }

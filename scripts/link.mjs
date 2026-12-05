@@ -34,6 +34,7 @@ async function ensureServer() {
   const child = spawn(process.execPath, [SERVER_SCRIPT], {
     detached: true,
     stdio: 'ignore',
+    windowsHide: true,
   });
   child.unref();
   for (let i = 0; i < 15; i++) {
@@ -66,6 +67,6 @@ console.log(JSON.stringify({
   revealUrl: makeUrl('reveal'),
   openUrl: makeUrl('open'),
   menuMarkdown: `[打开方式](${makeUrl('menu')})`,
-  revealMarkdown: `[📂 在访达中定位：${name}](${makeUrl('reveal')})`,
+  revealMarkdown: `[📂 定位文件：${name}](${makeUrl('reveal')})`,
   openMarkdown: `[🚀 直接打开：${name}](${makeUrl('open')})`,
 }, null, 2));

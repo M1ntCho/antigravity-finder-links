@@ -1,7 +1,7 @@
 {
-  "display_name": "访达直达桥接服务 (Finder Links Bridge)",
-  "description": "监听本机 127.0.0.1:19821，响应经过本机密钥签名的聊天蓝色链接并在 macOS 访达中定位或打开对应文件。",
-  "command": "/bin/bash",
-  "args": ["run.sh"],
+  "display_name": "打开方式桥接服务 (Finder Links Bridge)",
+  "description": "监听本机 127.0.0.1:19821，响应经过本机密钥签名的聊天链接，在 macOS 访达或 Windows 资源管理器中定位或选择应用打开文件。",
+  "command": "node",
+  "args": ["../../scripts/server.mjs"],
   "restart_policy": "always"
 }

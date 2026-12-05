@@ -6,6 +6,8 @@ import { execFile, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const PORT = 19821;
+const IS_WIN = process.platform === 'win32';
+const IS_MAC = process.platform === 'darwin';
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SECRET_FILE = path.join(PLUGIN_ROOT, '.secret');
 
@@ -39,7 +41,7 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-const KNOWN_APPS = [
+const KNOWN_MAC_APPS = [
   { id: 'TextEdit', label: '文本编辑', icon: '📝', paths: ['/System/Applications/TextEdit.app'] },
   { id: 'Visual Studio Code', label: 'VS Code', icon: '💙', paths: ['/Applications/Visual Studio Code.app'] },
   { id: 'Cursor', label: 'Cursor', icon: '⚡', paths: ['/Applications/Cursor.app'] },
@@ -52,8 +54,30 @@ const KNOWN_APPS = [
   { id: 'QuickTime Player', label: 'QuickTime', icon: '🎬', paths: ['/System/Applications/QuickTime Player.app'] },
 ];
 
+function getKnownWinApps() {
+  const local = process.env.LOCALAPPDATA || '';
+  const pf = process.env.ProgramFiles || 'C:\\Program Files';
+  const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+  const sysRoot = process.env.SystemRoot || 'C:\\Windows';
+  return [
+    { id: 'notepad', label: '记事本', icon: '📝', paths: [path.join(sysRoot, 'System32', 'notepad.exe')] },
+    { id: 'vscode', label: 'VS Code', icon: '💙', paths: [path.join(local, 'Programs', 'Microsoft VS Code', 'Code.exe'), path.join(pf, 'Microsoft VS Code', 'Code.exe')] },
+    { id: 'cursor', label: 'Cursor', icon: '⚡', paths: [path.join(local, 'Programs', 'cursor', 'Cursor.exe')] },
+    { id: 'notepadpp', label: 'Notepad++', icon: '📄', paths: [path.join(pf, 'Notepad++', 'notepad++.exe'), path.join(pf86, 'Notepad++', 'notepad++.exe')] },
+    { id: 'sublime', label: 'Sublime Text', icon: '🟧', paths: [path.join(pf, 'Sublime Text', 'sublime_text.exe')] },
+    { id: 'edge', label: 'Edge', icon: '🌐', paths: [path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'), path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe')] },
+    { id: 'chrome', label: 'Chrome', icon: '🧭', paths: [path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe')] },
+  ];
+}
+
 function getInstalledApps() {
-  return KNOWN_APPS.filter(app => app.paths.some(p => fs.existsSync(p)));
+  const list = IS_WIN ? getKnownWinApps() : KNOWN_MAC_APPS;
+  return list
+    .map(app => {
+      const foundPath = app.paths.find(p => p && fs.existsSync(p));
+      return foundPath ? { ...app, exePath: foundPath } : null;
+    })
+    .filter(Boolean);
 }
 
 function formatSize(bytes) {
@@ -67,7 +91,66 @@ function runAction(action, targetPath, appId) {
   return new Promise((resolve) => {
     const stat = fs.statSync(targetPath);
     const base = path.basename(targetPath);
+    const dir = stat.isDirectory() ? targetPath : path.dirname(targetPath);
 
+    if (IS_WIN) {
+      if (action === 'reveal') {
+        const child = spawn('explorer.exe', [`/select,${targetPath}`], { detached: true, stdio: 'ignore', windowsHide: true });
+        child.unref();
+        resolve({ ok: true, msg: `已在资源管理器中定位：${base}` });
+        return;
+      }
+      if (action === 'open') {
+        execFile('cmd.exe', ['/c', 'start', '', targetPath], { windowsHide: true }, (err) => {
+          resolve(err ? { ok: false, msg: `打开失败：${err.message}` } : { ok: true, msg: `已用默认应用打开：${base}` });
+        });
+        return;
+      }
+      if (action === 'terminal') {
+        execFile('where.exe', ['wt.exe'], { windowsHide: true }, (wtErr) => {
+          if (!wtErr) {
+            const c = spawn('wt.exe', ['-d', dir], { detached: true, stdio: 'ignore' });
+            c.unref();
+            resolve({ ok: true, msg: `已在 Windows Terminal 打开目录：${path.basename(dir)}` });
+          } else {
+            execFile('cmd.exe', ['/c', 'start', '', 'cmd.exe', '/k', 'cd', '/d', dir], { windowsHide: true }, (err) => {
+              resolve(err ? { ok: false, msg: `终端打开失败：${err.message}` } : { ok: true, msg: `已在终端打开目录：${path.basename(dir)}` });
+            });
+          }
+        });
+        return;
+      }
+      if (action === 'copy_path') {
+        execFile(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', 'param($v) Set-Clipboard -Value $v', targetPath],
+          { windowsHide: true },
+          (err) => resolve(err ? { ok: false, msg: `复制失败：${err.message}` } : { ok: true, msg: '已复制完整路径到剪贴板' })
+        );
+        return;
+      }
+      if (action === 'app') {
+        const installed = getInstalledApps().find(a => a.id === appId);
+        if (!installed) {
+          resolve({ ok: false, msg: '未找到指定应用' });
+          return;
+        }
+        const c = spawn(installed.exePath, [targetPath], { detached: true, stdio: 'ignore', windowsHide: true });
+        c.unref();
+        resolve({ ok: true, msg: `已用 ${installed.label} 打开：${base}` });
+        return;
+      }
+      if (action === 'choose_app') {
+        const c = spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', targetPath], { detached: true, stdio: 'ignore', windowsHide: true });
+        c.unref();
+        resolve({ ok: true, msg: `已弹出系统「打开方式」选择框：${base}` });
+        return;
+      }
+      resolve({ ok: false, msg: '不支持的操作' });
+      return;
+    }
+
+    // macOS actions
     if (action === 'reveal') {
       execFile('/usr/bin/open', ['-R', targetPath], () => {
         setTimeout(() => {
@@ -86,7 +169,6 @@ function runAction(action, targetPath, appId) {
     }
 
     if (action === 'terminal') {
-      const dir = stat.isDirectory() ? targetPath : path.dirname(targetPath);
       execFile('/usr/bin/open', ['-a', 'Terminal', dir], (err) => {
         resolve(err ? { ok: false, msg: `终端打开失败：${err.message}` } : { ok: true, msg: `已在终端打开目录：${path.basename(dir)}` });
       });
@@ -149,6 +231,8 @@ function renderMenuPage({ mode, targetPath, sig, initialMsg }) {
   const base = path.basename(targetPath);
   const meta = isDir ? '文件夹' : `${path.extname(base).replace('.', '').toUpperCase() || '文件'} · ${formatSize(stat.size)}`;
   const apps = getInstalledApps();
+  const revealLabel = IS_WIN ? '在资源管理器中显示' : '在访达中显示';
+  const chooseLabel = IS_WIN ? '选择其他应用…（系统弹窗）' : '选择本机其他应用…';
 
   const appButtonsHtml = apps.map(a =>
     `<button class="app-btn" onclick="act('app', ${escapeHtml(JSON.stringify(a.id))})">
@@ -164,7 +248,7 @@ function renderMenuPage({ mode, targetPath, sig, initialMsg }) {
   body {
     margin: 0; min-height: 100vh; padding: 24px 18px;
     background: #0d1117; color: #e6edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Text", sans-serif;
     display: flex; align-items: flex-start; justify-content: center;
   }
   .card {
@@ -183,7 +267,7 @@ function renderMenuPage({ mode, targetPath, sig, initialMsg }) {
   .path {
     font-size: 11px; color: #8b949e; background: #0d1117;
     border: 1px solid #21262d; border-radius: 8px;
-    padding: 8px 10px; word-break: break-all; font-family: ui-monospace, SFMono-Regular, monospace;
+    padding: 8px 10px; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
     margin-bottom: 16px;
   }
   .section { font-size: 12px; color: #8b949e; margin: 14px 0 8px; font-weight: 500; }
@@ -220,7 +304,7 @@ function renderMenuPage({ mode, targetPath, sig, initialMsg }) {
   <div class="path">${escapeHtml(targetPath)}</div>
 
   <div class="grid">
-    <button class="primary" onclick="act('reveal')"><span class="ico">📂</span>在访达中显示</button>
+    <button class="primary" onclick="act('reveal')"><span class="ico">📂</span>${revealLabel}</button>
     <button class="primary" onclick="act('open')"><span class="ico">🚀</span>默认应用打开</button>
     <button onclick="act('terminal')"><span class="ico">⬛</span>在终端中打开</button>
     <button onclick="act('copy_path')"><span class="ico">📋</span>复制完整路径</button>
@@ -229,7 +313,7 @@ function renderMenuPage({ mode, targetPath, sig, initialMsg }) {
   <div class="section">选择打开方式</div>
   <div class="apps">
     ${appButtonsHtml}
-    <button class="app-btn full" onclick="act('choose_app')"><span class="ico">🔍</span>选择本机其他应用…</button>
+    <button class="app-btn full" onclick="act('choose_app')"><span class="ico">🔍</span>${chooseLabel}</button>
   </div>
 
   <div id="toast">${initialMsg ? '✓ ' + escapeHtml(initialMsg) : ''}</div>
@@ -323,7 +407,7 @@ const server = http.createServer((req, res) => {
   let initialMsg = '';
   if (mode === 'reveal') {
     runAction('reveal', targetPath);
-    initialMsg = `已在访达中定位：${base}`;
+    initialMsg = IS_WIN ? `已在资源管理器中定位：${base}` : `已在访达中定位：${base}`;
   } else if (mode === 'open') {
     runAction('open', targetPath);
     initialMsg = `已用默认应用打开：${base}`;
@@ -334,5 +418,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`finder-links server listening on http://127.0.0.1:${PORT}`);
+  console.log(`finder-links server (${IS_WIN ? 'win32' : IS_MAC ? 'darwin' : process.platform}) listening on http://127.0.0.1:${PORT}`);
 });
